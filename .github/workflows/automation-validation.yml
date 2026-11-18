@@ -1,0 +1,19 @@
+name: Deploy validation (stub)
+
+on:
+  workflow_call:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read version
+        id: version
+        run: echo "version=$(node -p "require('./package.json').version")" >> $GITHUB_OUTPUT
+      - name: Fake deploy
+        run: |
+          echo "Would deploy to validation-epro-automation-env"
+          echo "Branch: ${{ github.ref_name }}"
+          echo "package.json version: ${{ steps.version.outputs.version }}"
+          echo "### Deployed to **validation**: ${{ steps.version.outputs.version }} from `${{ github.ref_name }}`" >> $GITHUB_STEP_SUMMARY
