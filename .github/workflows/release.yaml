@@ -1,11 +1,9 @@
 name: Release
 
 on:
-  # Triggers the workflow on push events but only for default and protected branches
   push:
-    branches: [ "validation" , "main"]
+    branches: [ "validation", "main" ]
 
-# The different jobs of this workflow need the following permissions
 permissions:
   contents: write
   pull-requests: write
@@ -35,10 +33,11 @@ jobs:
           gh label create "autorelease: snapshot" -c D4C5F9 -d "release-please PR tagging - Ready for release" || true
           gh label create "autorelease: published" -c 0E8A16 -d "release-please PR tagging - Released" || true
 
-  # This job creates or finalizes a prerelease pull request or finalizes a release pull request
-  # and provides the necessary outputs for the subsequent jobs
-  prerelease-prep:
-    name: Create Prerelease Pull Request
+  # One config per branch:
+  # - validation uses the rc config: opens the rc PR, and creates the rc release when it is merged
+  # - main uses the final config: opens the release PR, and creates the final release when it is merged
+  release-please:
+    name: Run release-please
     runs-on: ubuntu-latest
     needs: [ label-check ]
     outputs:
@@ -46,86 +45,32 @@ jobs:
       tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
       - id: release
-        name: Run prerelease release-please
         uses: googleapis/release-please-action@v4.4.0
         with:
           target-branch: ${{ github.ref_name }}
-          config-file: ".github/prerelease-config.json"
-          manifest-file: ".github/prerelease-manifest.json"
-          #token: ${{ secrets.MY_RELEASE_PLEASE_TOKEN }}
+          config-file: ${{ github.ref_name == 'validation' && '.github/prerelease-config.json' || '.github/release-config.json' }}
+          manifest-file: ${{ github.ref_name == 'validation' && '.github/prerelease-manifest.json' || '.github/release-manifest.json' }}
 
-  # This job runs tests before the creation of the prerelease
-  prerelease-test:
-    name: Run Prerelease Tests
+  # Runs when no release was created (a release PR was opened or updated instead)
+  test:
+    name: Run Tests
     runs-on: ubuntu-latest
-    if: ${{ needs.prerelease-prep.outputs.releases_created == 'false' }}
-    needs: [ prerelease-prep ]
+    needs: [ release-please ]
+    if: ${{ needs.release-please.outputs.releases_created == 'false' }}
     steps:
-      - name: Release Build Push Deploy
-        run: |
-          echo "Prerelease Tests"
+      - name: Tests
+        run: echo "Tests"
 
-  # This job runs creates the Prerelease and creates a subsequent Release Pull Request
-  prerelease:
-    name: Create Prerelease and Release Pull Request
-    runs-on: ubuntu-latest
-    if: ${{ needs.prerelease-prep.outputs.releases_created == 'true' && contains(needs.prerelease-prep.outputs.tag_name, 'rc') }}
-    needs: [ prerelease-prep ]
-    steps:
-      - name: Pre Release Step
-        run: |
-          echo "Running pre-release step!"
-
-      - name: Run release release-please
-        uses: googleapis/release-please-action@v4.4.0
-        with:
-          target-branch: ${{ github.ref_name }}
-          config-file: ".github/release-config.json"
-          manifest-file: ".github/release-manifest.json"
-          #token: ${{ secrets.MY_RELEASE_PLEASE_TOKEN }}
-
-
-############
-#
-#  Deploy the prerelease to validation
-#
-##########
-
-  # This job runs post-prerelease steps
-  #
-  # This was added - because otherwise the validation build was deloyed to production
-  #
-  #
-  post-prerelease:
-    name: Post Prerelease Steps
-    needs: [ prerelease ]
-    if: github.ref_name == 'validation'
+  deploy-validation:
+    name: Deploy validation
+    needs: [ release-please ]
+    if: ${{ github.ref_name == 'validation' && needs.release-please.outputs.releases_created == 'true' }}
     uses: ./.github/workflows/automation-validation.yml
     secrets: inherit
 
-
-
-  # This job creates the final release and Syncs the prerelease manifest
-  release:
-    name: Create Release
-    runs-on: ubuntu-latest
-    if: ${{ needs.prerelease-prep.outputs.releases_created == 'true' && !contains(needs.prerelease-prep.outputs.tag_name, 'rc') }}
-    needs: [ prerelease-prep ]
-    steps:
-      - name: Release Step
-        run: |
-          echo "Running release step!"
-
-
-  ############
-  #
-  #  Deploy the prerelease to validation
-  #  This job runs post-release steps
-  #
-  ##########
-
-  post-release:
-    name: Post Release Steps
-    needs: [ release ]
+  deploy-production:
+    name: Deploy production
+    needs: [ release-please ]
+    if: ${{ github.ref_name == 'main' && needs.release-please.outputs.releases_created == 'true' }}
     uses: ./.github/workflows/automation-production.yml
     secrets: inherit
