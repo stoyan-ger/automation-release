@@ -8,12 +8,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Read version
+      - name: Read versions
         id: version
-        run: echo "version=$(node -p "require('./package.json').version")" >> $GITHUB_OUTPUT
+        run: |
+          echo "build=$(node -p "require('./package.json').version")" >> $GITHUB_OUTPUT
+          echo "manual=$(grep -oP "MANUAL_VERSION = '\K[^']+" src/version.js)" >> $GITHUB_OUTPUT
       - name: Fake deploy
+        env:
+          MANUAL: ${{ steps.version.outputs.manual }}
+          BUILD: ${{ steps.version.outputs.build }}
+          BRANCH: ${{ github.ref_name }}
         run: |
           echo "Would deploy to production-epro-automation-env"
-          echo "Branch: ${{ github.ref_name }}"
-          echo "package.json version: ${{ steps.version.outputs.version }}"
-          echo "### Deployed to **production**: ${{ steps.version.outputs.version }} from `${{ github.ref_name }}`" >> $GITHUB_STEP_SUMMARY
+          echo "Branch: $BRANCH"
+          echo "Manual version: $MANUAL"
+          echo "Build: $BUILD"
+          {
+            echo "### Deployed to **production** from $BRANCH"
+            echo "| Manual version | Build |"
+            echo "|---|---|"
+            echo "| $MANUAL | $BUILD |"
+          } >> $GITHUB_STEP_SUMMARY
